@@ -5,8 +5,9 @@
 
 ## What a certificate is
 
-A JSON document, signed with the issuer's long-lived Ed25519 attestation key,
-asserting a set of facts about one address. Every fact is recomputable, so a
+A JSON document, signed with the issuer's long-lived Ed25519 attestation key
+and co-signed with ML-DSA-65 (FIPS 204, post-quantum), asserting a set of facts
+about one address. Every fact is recomputable, so a
 verifier trusts nothing in the document itself.
 
 ```json
@@ -27,7 +28,10 @@ verifier trusts nothing in the document itself.
   "keyId": "sv-2ce3736bb2dae06c",
   "signature": "<128 hex chars>",
   "servicePublicKey": "<Base58>",
-  "signatureScheme": "ed25519"
+  "signatureScheme": "ed25519",
+  "pqSignature": "<base64, 3309 bytes>",
+  "pqPublicKey": "<base64, 1952 bytes>",
+  "pqSignatureScheme": "ml-dsa-65"
 }
 ```
 
@@ -58,11 +62,45 @@ provenance than the grind that produced it.
 | `nonCustody` | For split-key grinds, `P1 + a2·B == address`. |
 | `signature` | Ed25519 over the canonical encoding of the signed core. |
 | `serviceKeyPinned` | The signing key appears in the published key ring. |
+| `pqSignature` | ML-DSA-65 over the same canonical bytes, against the key the key ring publishes. |
 
 The last one matters most. Without a pin, a self-signed forgery passes the
 signature check: it signed itself. The verifier fetches the key ring from
 `/.well-known/solana-vanity.json` and reports `keyringPinned: false` when it
 could not, rather than passing quietly.
+
+## Post-quantum co-signature
+
+Ed25519 falls to a large quantum computer, and a certificate is meant to stay
+checkable for as long as the address is held. Every certificate therefore also
+carries an ML-DSA-65 signature (`pqSignature`) over the exact bytes the Ed25519
+signature covers, with the FIPS 204 context string
+`three-pog/cert/ml-dsa-65/v1`. The two signatures are independent: forging a
+certificate means breaking both.
+
+- **One secret.** The ML-DSA key pair is derived from the Ed25519
+  `ATTESTATION_SEED` with HKDF-SHA-256 (info `three-pog/ml-dsa-65/key/v1`), so an
+  operator still manages a single seed. The key ring publishes both public
+  halves: `publicKeyBase58` and `pqPublicKey` (base64, `pqAlgorithm: "ml-dsa-65"`).
+- **Old verifiers keep working.** The Ed25519 fields are unchanged, and the new
+  fields are outside the signed core, so a verifier that predates them ignores
+  them. A certificate issued before the co-signature existed still verifies here.
+- **Pinning.** With a key ring, the co-signature is checked against the ring's
+  `pqPublicKey`, not the key the certificate carries. Without a pin it is only
+  self-consistent, exactly as the Ed25519 signature is.
+- **Downgrade.** Removing `pqSignature` leaves a certificate the Ed25519 check
+  still accepts, so a verifier that wants the post-quantum guarantee passes
+  `requirePostQuantum: true` (CLI `verify --require-pq`, API body
+  `requirePostQuantum`, MCP argument of the same name). A present co-signature
+  that fails always fails the certificate. `requirePostQuantum` also fails when a
+  key ring is pinned but publishes no `pqPublicKey`, since a self-asserted key
+  proves nothing.
+- **Receipts.** `three-vanity/v1` receipts (`signReceipt`, `verifyVanityReceipt`)
+  carry the same co-signature under the context `three-vanity/receipt/ml-dsa-65/v1`,
+  so a certificate signature and a receipt signature cannot be swapped.
+
+Certificates are about 8 KB with the co-signature (ML-DSA-65 signatures are 3309
+bytes, public keys 1952).
 
 ## Canonical encoding
 

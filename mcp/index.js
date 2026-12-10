@@ -187,10 +187,11 @@ const TOOLS = [
 		description:
 			'Verify a proof-of-grind certificate: signature, key ring membership, certificate id, pattern match, difficulty claim, rarity claim, freshness, ' +
 			'and for split-key grinds the non-custody equation P1 + a2*B == address. Every claim is recomputed rather than trusted. ' +
-			'Fetches the issuer key ring when reachable, and says so when it is not.',
+			'Also checks the ML-DSA-65 post-quantum co-signature when the certificate has one. Fetches the issuer key ring when reachable, and says so when it is not.',
 		inputSchema: {
 			certificate: z.record(z.string(), z.unknown()).describe('The certificate document.'),
 			api: z.string().url().optional().describe('Issuer base URL for the published key ring.'),
+			requirePostQuantum: z.boolean().optional().describe('Fail a certificate that has no valid ML-DSA-65 co-signature.'),
 		},
 		async handler(args) {
 			const cert = args?.certificate?.certificate ?? args?.certificate;
@@ -203,7 +204,7 @@ const TOOLS = [
 			} catch {
 				keyring = null;
 			}
-			const result = verifyProofOfGrind(cert, keyring ? { keyring } : {});
+			const result = verifyProofOfGrind(cert, { ...(keyring ? { keyring } : {}), requirePostQuantum: args?.requirePostQuantum === true });
 			return { ...result, keyringPinned: !!keyring, keyringSource: keyring ? api : null };
 		},
 	},

@@ -93,6 +93,29 @@ test('certify then verify round-trips, and tampering breaks it', async () => {
 	assert.ok(bad.json.checks.some((c) => c.id === 'signature' && !c.pass));
 });
 
+test('issued certificates carry an ML-DSA-65 co-signature that matches the published keyring', async () => {
+	const address = bs58.encode(ed25519.getPublicKey(ed25519.utils.randomSecretKey()));
+	const issued = await call('/api/certify', { address, prefix: address.slice(0, 2) });
+	const cert = issued.json.certificate;
+	assert.equal(cert.pqSignatureScheme, 'ml-dsa-65');
+
+	const ring = (await call('/.well-known/solana-vanity.json')).json.attestationKeys;
+	assert.equal(ring[0].pqAlgorithm, 'ml-dsa-65');
+	assert.equal(ring[0].pqPublicKey, cert.pqPublicKey, 'the keyring pins the key the certificate carries');
+
+	const strict = await call('/api/verify', { certificate: cert, requirePostQuantum: true });
+	assert.equal(strict.json.valid, true, JSON.stringify(strict.json.checks?.filter((c) => !c.pass)));
+	assert.ok(strict.json.checks.some((c) => c.id === 'pqSignature' && c.pass));
+
+	// Stripping the co-signature leaves a certificate the Ed25519 check still
+	// accepts, which only a verifier that insists on the co-signature rejects.
+	const { pqSignature: _s, pqPublicKey: _k, pqSignatureScheme: _c, ...stripped } = cert;
+	const lenient = await call('/api/verify', { certificate: stripped });
+	assert.equal(lenient.json.valid, true);
+	const insisting = await call('/api/verify', { certificate: stripped, requirePostQuantum: true });
+	assert.equal(insisting.json.valid, false);
+});
+
 test('a split-key certificate cannot be minted without a non-custody assertion', async () => {
 	const address = bs58.encode(ed25519.getPublicKey(ed25519.utils.randomSecretKey()));
 	const { status, json } = await call('/api/certify', { address, prefix: address.slice(0, 2), format: 'split-key' });

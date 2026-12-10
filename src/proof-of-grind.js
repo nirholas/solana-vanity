@@ -57,10 +57,12 @@ import {
 } from './validation.js';
 import { addressMatchesPattern } from './verifiable-grind.js';
 import { computeRarity } from './rarity.js';
+import { PQ_SIGNATURE_SCHEME, postQuantumSign, postQuantumVerify } from './pq-signature.js';
 
 export const POG_PROTOCOL = 'three-pog/v1';
 export const CERT_TYPE = 'proof-of-grind';
 export const SIGNATURE_SCHEME = 'ed25519';
+export { PQ_SIGNATURE_SCHEME };
 
 /** Format string ↔ derivation scheme the cert attests over. */
 export const FORMAT_KEYPAIR = 'keypair';
@@ -283,26 +285,40 @@ function normalizeNonCustody(nc) {
 }
 
 /**
- * Sign a certificate core with the service's long-lived Ed25519 attestation key.
+ * Sign a certificate core with the service's long-lived Ed25519 attestation key,
+ * and co-sign the same bytes with ML-DSA-65 (FIPS 204) so the certificate also
+ * holds up against an attacker with a quantum computer. The ML-DSA key is
+ * derived from the same seed (see pq-signature.js), so no second secret exists.
+ * The classical fields are unchanged, so verifiers that predate the co-signature
+ * keep working: they ignore `pqSignature`, `pqPublicKey` and `pqSignatureScheme`.
+ *
  * @param {object} p
  * @param {object} p.core - output of buildCertificateCore (or compatible).
  * @param {Uint8Array|string} p.signingSeed - 32-byte Ed25519 secret seed.
  * @param {string} [p.keyId] - attestation key id stamped into the signed core.
- * @returns {object} the full certificate { ...core, signature, servicePublicKey, signatureScheme }.
+ * @param {boolean} [p.postQuantum=true] - add the ML-DSA-65 co-signature.
+ * @returns {object} the full certificate { ...core, signature, servicePublicKey, signatureScheme, pqSignature, pqPublicKey, pqSignatureScheme }.
  */
-export function signCertificate({ core, signingSeed, keyId }) {
+export function signCertificate({ core, signingSeed, keyId, postQuantum = true }) {
 	const seed = asBytes(signingSeed, 'signingSeed');
 	if (seed.length !== 32) throw new Error('signingSeed must be 32 bytes');
 	const signedCore = keyId && !core.keyId ? { ...core, keyId } : core;
 	const msg = canonicalCertBytes(signedCore);
 	const signature = ed25519.sign(msg, seed);
 	const publicKey = ed25519.getPublicKey(seed);
-	return {
+	const cert = {
 		...signedCore,
 		signature: bytesToHex(signature),
 		servicePublicKey: bs58.encode(publicKey),
 		signatureScheme: SIGNATURE_SCHEME,
 	};
+	if (postQuantum) {
+		const pq = postQuantumSign(msg, seed);
+		cert.pqSignature = pq.signature;
+		cert.pqPublicKey = pq.publicKey;
+		cert.pqSignatureScheme = PQ_SIGNATURE_SCHEME;
+	}
+	return cert;
 }
 
 /**
@@ -327,6 +343,21 @@ export function verifyCertificateSignature(cert, servicePublicKey) {
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Verify a certificate's ML-DSA-65 co-signature over the same canonical bytes
+ * the Ed25519 signature covers.
+ * @param {object} cert
+ * @param {string} [pqPublicKey] - base64 ML-DSA-65 public key to check against.
+ *   Defaults to the certificate's own `pqPublicKey` (self-consistency only).
+ * @returns {boolean}
+ */
+export function verifyCertificatePostQuantumSignature(cert, pqPublicKey) {
+	if (!cert?.pqSignature || cert.pqSignatureScheme !== PQ_SIGNATURE_SCHEME) return false;
+	const key = pqPublicKey ?? cert.pqPublicKey;
+	if (typeof key !== 'string') return false;
+	return postQuantumVerify(cert.pqSignature, canonicalCertBytes(cert), key);
 }
 
 /**
@@ -411,9 +442,16 @@ function decodePoint(value, label) {
  *   omitted, the signature is checked against the cert's own `servicePublicKey`
  *   and `serviceKeyPinned` reports that no pin was supplied (so a self-signed
  *   impostor is caught the moment a pin IS given).
- * @param {Array<{keyId?:string, publicKeyBase58:string}>} [opts.keyring] - the set
+ * @param {Array<{keyId?:string, publicKeyBase58:string, pqPublicKey?:string}>} [opts.keyring] - the set
  *   of valid attestation keys from /.well-known (rotation-aware). When supplied,
- *   the cert's keyId/servicePublicKey must appear in it.
+ *   the cert's keyId/servicePublicKey must appear in it, and when the matching
+ *   entry publishes a `pqPublicKey` the certificate's ML-DSA-65 key must equal it.
+ * @param {string} [opts.pqPublicKey] - pinned base64 ML-DSA-65 attestation key.
+ * @param {boolean} [opts.requirePostQuantum=false] - fail a certificate that has
+ *   no valid ML-DSA-65 co-signature (a pre-quantum-era certificate, or one whose
+ *   co-signature was stripped). Without it an absent co-signature is reported
+ *   but does not fail, so certificates issued before the co-signature existed
+ *   keep verifying. A PRESENT co-signature that does not verify always fails.
  * @param {{certId?:string, nonce?:string}} [opts.canonical] - the registry's
  *   canonical first certificate for this address. When supplied, the pasted cert
  *   must match it (id + nonce) or the freshness check flags a possible re-sale.
@@ -574,6 +612,7 @@ export function verifyProofOfGrind(cert, opts = {}) {
 	}
 
 	// 8. Attestation signature.
+	let keyringEntry = null;
 	{
 		const pin = opts.servicePublicKey;
 		const keyToCheck = pin ?? cert.servicePublicKey;
@@ -596,6 +635,7 @@ export function verifyProofOfGrind(cert, opts = {}) {
 					(!cert.keyId || !k.keyId || k.keyId === cert.keyId),
 			);
 			pinned = !!match;
+			keyringEntry = match ?? null;
 			pinDetail = pinned
 				? `attestation key ${cert.servicePublicKey} is in the published issuer keyring`
 				: `attestation key ${cert.servicePublicKey} is NOT in the published keyring — possible impostor`;
@@ -609,6 +649,44 @@ export function verifyProofOfGrind(cert, opts = {}) {
 				'no pinned key/keyring supplied: fetch /.well-known/solana-vanity.json to pin the issuer and prove who signed this';
 		}
 		add('serviceKeyPinned', 'Signed by a published issuer attestation key', pin || opts.keyring ? pinned : false, pinDetail);
+	}
+
+
+	// 8b. Post-quantum co-signature (ML-DSA-65 over the same canonical bytes).
+	{
+		const requirePq = opts.requirePostQuantum === true;
+		const hasPq = cert.pqSignature !== undefined || cert.pqPublicKey !== undefined;
+		if (!hasPq) {
+			add(
+				'pqSignature',
+				'Post-quantum co-signature (ML-DSA-65) is valid',
+				!requirePq,
+				requirePq
+					? 'certificate carries no ML-DSA-65 co-signature, but one is required'
+					: 'certificate carries no ML-DSA-65 co-signature (issued before co-signing, or it was stripped): only the Ed25519 signature protects it',
+			);
+		} else {
+			const pinnedPq = opts.pqPublicKey ?? keyringEntry?.pqPublicKey;
+			const classicalPinned = !!(opts.servicePublicKey || (Array.isArray(opts.keyring) && opts.keyring.length));
+			const sigOk = verifyCertificatePostQuantumSignature(cert, pinnedPq);
+			// Requiring a co-signature is only meaningful when the verifier also holds
+			// the issuer's ML-DSA key: otherwise an attacker who can forge Ed25519
+			// attaches a co-signature under a key of their own.
+			const unpinnedButRequired = requirePq && classicalPinned && pinnedPq === undefined;
+			let detail;
+			if (!sigOk) {
+				detail = pinnedPq !== undefined
+					? 'ML-DSA-65 signature does not verify against the published issuer key (tampered certificate or impostor)'
+					: 'ML-DSA-65 signature does not verify';
+			} else if (unpinnedButRequired) {
+				detail = 'the issuer keyring publishes no ML-DSA-65 key, so this co-signature cannot be tied to the issuer';
+			} else if (pinnedPq !== undefined) {
+				detail = 'ML-DSA-65 signature verifies against the published issuer key';
+			} else {
+				detail = 'ML-DSA-65 signature verifies against the key in the certificate (no pinned post-quantum key supplied)';
+			}
+			add('pqSignature', 'Post-quantum co-signature (ML-DSA-65) is valid', sigOk && !unpinnedButRequired, detail);
+		}
 	}
 
 	// 9. (Optional) the opened secret is THE attested key (keypair/mnemonic).

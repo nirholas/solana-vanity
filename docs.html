@@ -95,8 +95,9 @@ npx solana-vanity appraise &lt;address&gt;</code></pre>
 			<p>
 				A certificate is a signed statement about a ground address, in a format anyone can verify offline. It carries the
 				pattern, the difficulty under a named model, a rarity breakdown, a freshness nonce, and, for split-key grinds, a
-				non-custody assertion. It is signed with the service's long-lived Ed25519 key, published at
-				<a href="/.well-known/solana-vanity.json">/.well-known/solana-vanity.json</a>.
+				non-custody assertion. It is signed with the service's long-lived Ed25519 key and co-signed with ML-DSA-65 (FIPS 204, post-quantum),
+				both published at <a href="/.well-known/solana-vanity.json">/.well-known/solana-vanity.json</a>. Pass
+				<code>requirePostQuantum: true</code> to reject a certificate without the co-signature.
 			</p>
 			<p>Verification recomputes every claim rather than trusting the document:</p>
 			<pre><code>import { verifyProofOfGrind } from 'solana-vanity/proof-of-grind';

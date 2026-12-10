@@ -81,7 +81,7 @@ ${c.bold('Commands')}
   delegate   Split-key grind through a remote API. The remote side cannot derive your key.
   quote      Exact difficulty, rarity and ETA for a pattern.
   appraise   Score an address that already exists.
-  verify     Verify a proof-of-grind certificate.
+  verify     Verify a proof-of-grind certificate (--require-pq rejects one without an ML-DSA-65 co-signature).
   serve      Run the HTTP API and, if built, the site.
   mcp        Run the Model Context Protocol server on stdio.
 
@@ -323,7 +323,7 @@ async function cmdVerify() {
 		keyring = null;
 	}
 
-	const result = verifyProofOfGrind(cert, keyring ? { keyring } : {});
+	const result = verifyProofOfGrind(cert, { ...(keyring ? { keyring } : {}), requirePostQuantum: flags['require-pq'] === true });
 	if (flags.json) {
 		console.log(JSON.stringify({ ...result, keyringPinned: !!keyring, keyringSource: keyring ? api : null }, null, 2));
 		process.exitCode = result.valid ? 0 : 1;

@@ -197,7 +197,7 @@ router.post('/api/verify', async ({ req, env }) => {
 	const b = await body(req);
 	const cert = b.certificate ?? b;
 	assert(cert && typeof cert === 'object', 'send { "certificate": { … } }');
-	const result = verifyProofOfGrind(cert, { keyring: publicKeyring(env) });
+	const result = verifyProofOfGrind(cert, { keyring: publicKeyring(env), requirePostQuantum: b.requirePostQuantum === true });
 	return json({
 		valid: result.valid,
 		address: result.address,

@@ -15,11 +15,17 @@
  * keyring, which is exactly the truth.
  *
  * Generate a durable one with `npm run keygen`.
+ *
+ * The same seed also yields the ML-DSA-65 key that co-signs every certificate
+ * (HKDF-SHA-256, see `src/pq-signature.js`), so there is still exactly one
+ * secret to manage, and the keyring publishes both public halves.
  */
 
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { bytesToHex } from '@noble/hashes/utils';
 import bs58 from 'bs58';
+
+import { derivePostQuantumKeys, toBase64, PQ_SIGNATURE_SCHEME } from '../src/pq-signature.js';
 
 /** @type {{ seed: Uint8Array, publicKey: Uint8Array, publicKeyBase58: string, keyId: string, ephemeral: boolean } | null} */
 let cached = null;
@@ -90,5 +96,7 @@ export function publicKeyring(env = {}) {
 		publicKeyBase58: key.publicKeyBase58,
 		ephemeral: key.ephemeral,
 		algorithm: 'ed25519',
+		pqAlgorithm: PQ_SIGNATURE_SCHEME,
+		pqPublicKey: toBase64(derivePostQuantumKeys(key.seed).publicKey),
 	}];
 }

@@ -52,6 +52,7 @@ suite pins it against direct sampling of real Ed25519 keypairs.
 ### 2. Provenance you can check, not a promise
 
 Any ground address can carry a **proof-of-grind certificate**: an Ed25519-signed
+(and ML-DSA-65 co-signed, so it also holds against a quantum attacker)
 statement of the pattern, the difficulty under a named model, the rarity, and a
 freshness nonce that makes reselling the same address as "freshly ground"
 detectable. Verification recomputes every claim and checks the signature against
@@ -59,6 +60,7 @@ the issuer's published key ring, not the key the certificate names for itself.
 
 ```bash
 npx solana-vanity verify certificate.json
+npx solana-vanity verify certificate.json --require-pq   # reject one without the ML-DSA-65 co-signature
 ```
 
 ### 3. Delegation that is mathematically non-custodial

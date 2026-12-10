@@ -37,9 +37,11 @@
  *    the Solana address. The grinder walks i = 0,1,2,… until the address matches
  *    the pattern; the winning index is recorded as `winningIndex`.
  *
- * 4. SEAL + SIGN. The secret is sealed to the buyer (ECIES, sealed-envelope.js)
- *    so plaintext never touches the wire, and the server signs the receipt with
- *    its long-lived Ed25519 identity key (published at /.well-known/three-vanity.json).
+ * 4. SEAL + SIGN. The issuing service seals the secret to the buyer so plaintext
+ *    never touches the wire (the sealing envelope is outside this module, which
+ *    only carries and signs its `sealed*` fields), and signs the receipt with
+ *    its long-lived Ed25519 identity key (published at /.well-known/three-vanity.json)
+ *    plus an ML-DSA-65 co-signature derived from the same seed (pq-signature.js).
  *
  * ── Verification (verifyVanityReceipt) reproduces, never trusts ──────────────
  *
@@ -64,6 +66,8 @@ import { sha256 } from '@noble/hashes/sha256';
 import { hmac } from '@noble/hashes/hmac';
 import { hkdf } from '@noble/hashes/hkdf';
 import { bytesToHex, hexToBytes, concatBytes } from '@noble/hashes/utils';
+
+import { PQ_SIGNATURE_SCHEME, PQ_CONTEXT_RECEIPT, postQuantumSign, postQuantumVerify } from './pq-signature.js';
 
 import {
 	validatePattern,
@@ -310,20 +314,42 @@ function stableStringify(value) {
  *   pattern, address, difficulty, attempts, winningIndex, durationMs,
  *   sealedRecipient, sealedEpk, serverSeed, ts, …).
  * @param {Uint8Array|string} p.signingSeed - 32-byte service Ed25519 secret seed.
+ * @param {boolean} [p.postQuantum=true] - add the ML-DSA-65 co-signature
+ *   (`pqSignature`, `pqPublicKey`, `pqSignatureScheme`); older verifiers ignore it.
  * @returns {object} receipt with `signature` (hex) + `servicePublicKey` (Base58).
  */
-export function signReceipt({ core, signingSeed }) {
+export function signReceipt({ core, signingSeed, postQuantum = true }) {
 	const seed = asBytes(signingSeed, 'signingSeed');
 	if (seed.length !== SEED_BYTES) throw new Error('signingSeed must be 32 bytes');
 	const msg = canonicalReceiptBytes(core);
 	const signature = ed25519.sign(msg, seed);
 	const publicKey = ed25519.getPublicKey(seed);
-	return {
+	const receipt = {
 		...core,
 		signature: bytesToHex(signature),
 		servicePublicKey: bs58.encode(publicKey),
 		signatureScheme: SIGNATURE_SCHEME,
 	};
+	if (postQuantum) {
+		const pq = postQuantumSign(msg, seed, PQ_CONTEXT_RECEIPT);
+		receipt.pqSignature = pq.signature;
+		receipt.pqPublicKey = pq.publicKey;
+		receipt.pqSignatureScheme = PQ_SIGNATURE_SCHEME;
+	}
+	return receipt;
+}
+
+/**
+ * Verify a receipt's ML-DSA-65 co-signature over the same canonical bytes.
+ * @param {object} receipt
+ * @param {string} [pqPublicKey] - pinned base64 key; defaults to the receipt's own.
+ * @returns {boolean}
+ */
+export function verifyReceiptPostQuantumSignature(receipt, pqPublicKey) {
+	if (!receipt?.pqSignature || receipt.pqSignatureScheme !== PQ_SIGNATURE_SCHEME) return false;
+	const key = pqPublicKey ?? receipt.pqPublicKey;
+	if (typeof key !== 'string') return false;
+	return postQuantumVerify(receipt.pqSignature, canonicalReceiptBytes(receipt), key, PQ_CONTEXT_RECEIPT);
 }
 
 /**
@@ -369,6 +395,10 @@ export function verifyReceiptSignature(receipt, servicePublicKey) {
  *   omitted, the signature is checked against the receipt's own
  *   `servicePublicKey` and a separate `serviceKeyPinned` check reports that no
  *   pin was supplied (so an attacker self-signing is caught when a pin IS given).
+ * @param {string} [opts.pqPublicKey] - pinned base64 ML-DSA-65 service key.
+ * @param {boolean} [opts.requirePostQuantum=false] - fail a receipt without a
+ *   valid ML-DSA-65 co-signature. A present co-signature that does not verify
+ *   always fails; an absent one passes (receipts issued before co-signing).
  * @param {Uint8Array} [opts.openedSecretSeed] - the 32-byte Ed25519 seed the
  *   buyer recovered from the sealed envelope. When present, we confirm it equals
  *   the seed the protocol re-derives — i.e. the key you hold is THE ground key.
@@ -499,6 +529,34 @@ export function verifyVanityReceipt(receipt, opts = {}) {
 					: `receipt key ${receipt.servicePublicKey} ≠ pinned key — possible impostor`
 				: 'no pinned key supplied: fetch /.well-known/solana-vanity.json to pin the issuer and prove who signed this',
 		);
+	}
+
+	// 5b. Post-quantum co-signature (ML-DSA-65 over the same canonical bytes).
+	{
+		const requirePq = opts.requirePostQuantum === true;
+		if (receipt.pqSignature === undefined && receipt.pqPublicKey === undefined) {
+			add(
+				'pqSignature',
+				'Post-quantum co-signature (ML-DSA-65) is valid',
+				!requirePq,
+				requirePq
+					? 'receipt carries no ML-DSA-65 co-signature, but one is required'
+					: 'receipt carries no ML-DSA-65 co-signature (issued before co-signing, or it was stripped): only the Ed25519 signature protects it',
+			);
+		} else {
+			const sigOk = verifyReceiptPostQuantumSignature(receipt, opts.pqPublicKey);
+			const unpinnedButRequired = requirePq && !!opts.servicePublicKey && opts.pqPublicKey === undefined;
+			add(
+				'pqSignature',
+				'Post-quantum co-signature (ML-DSA-65) is valid',
+				sigOk && !unpinnedButRequired,
+				!sigOk
+					? 'ML-DSA-65 signature does not verify'
+					: unpinnedButRequired
+						? 'no pinned ML-DSA-65 service key was supplied, so this co-signature cannot be tied to the issuer'
+						: 'ML-DSA-65 signature verifies',
+			);
+		}
 	}
 
 	// 6. (Optional) the opened secret is THE ground key.
