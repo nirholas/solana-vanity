@@ -4,31 +4,23 @@ Operating notes for AI coding agents (Claude Code, Codex, Cursor, Copilot and ot
 
 ## What this repository is
 
-Open-source Solana vanity address generator: WebAssembly Ed25519 grinding in the browser, an exact Base58 difficulty model, signed proof-of-grind certificates and trustless split-key delegation.
+A Solana vanity address generator: a browser site (Rust/curve25519-dalek compiled to WebAssembly, one Web Worker per core), an HTTP API, a CLI and an MCP server, with an exact Base58 difficulty model, signed proof-of-grind certificates and split-key delegation.
 
-- Homepage: https://solana-vanity.gold-cornucopia.workers.dev
+- Homepage: https://solana-vanity.nirholas.workers.dev
 - Source: https://github.com/nirholas/solana-vanity
 - Primary language: JavaScript
 - License: Apache License 2.0 (see the LICENSE file)
 
 ## Repository layout
 
-- `cli/`
-- `crates/`
-- `docs/`
-- `mcp/`
-- `public/`
-- `scripts/`
-- `server/`
-- `src/`
-- `tests/`
-- `worker/`
-- `README.md`
-- `LICENSE`
-- `CONTRIBUTING.md`
-- `SECURITY.md`
-- `package.json`
-- `Dockerfile`
+- `src/`: the library (Base58 difficulty model, grinders, split-key, proof-of-grind certificates, rarity) and `src/ui/` for the site. `src/wasm/` holds the committed WebAssembly build of `crates/vanity-grinder`; rebuild it with `npm run build:wasm` (needs wasm-pack, see `CONTRIBUTING.md`).
+- `index.html`, `rarity.html`, `delegate.html`, `verify.html`, `docs.html`: the five Vite pages. Their canonical, Open Graph and Twitter tags use the live site host.
+- `server/`: one Fetch handler (`app.mjs`) shared by the Node server (`index.mjs`) and the Cloudflare Worker (`worker/index.js`), plus the discovery documents. `POST /api/grind` is custodial and stays off unless `ALLOW_SERVER_GRIND=1`.
+- `cli/solana-vanity.js` and `mcp/index.js`: the command line and the MCP server (`solana-vanity mcp`).
+- `public/`: static files copied into the build (`favicon.svg`, `og.png`).
+- `tests/`: `node --test` suites. `docs/`: difficulty model, protocols, deploy guide.
+- `wrangler.toml`: Worker config. `html_handling = "none"` is deliberate, so `/docs.html` is served as itself instead of redirecting to `/docs`.
+- Never log, print or transmit a secret key from the browser grind path. `SECURITY.md` lists the promises the tests pin.
 
 Tests live in `tests/`. Add or update a test next to the code you change.
 
@@ -47,6 +39,7 @@ npm install
 | build | `npm run build` |
 | test | `npm test` |
 | build image | `docker build .` |
+| deploy the Worker | `npm run build && npx wrangler deploy` |
 
 Run the test and lint commands above before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
 

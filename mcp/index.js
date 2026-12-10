@@ -30,7 +30,7 @@ import { verifyProofOfGrind } from '../src/proof-of-grind.js';
 import { generateRequesterShare, combineScalars, verifySplitKeyClaim, expandedSecretKey } from '../src/split-key.js';
 
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const DEFAULT_API = process.env.SOLANA_VANITY_API || 'https://solana-vanity.dev';
+const DEFAULT_API = process.env.SOLANA_VANITY_API || 'https://solana-vanity.nirholas.workers.dev';
 
 /** Guard rails so an assistant cannot pin the host machine indefinitely. */
 const GRIND_MAX_MS = Number(process.env.SOLANA_VANITY_MAX_GRIND_MS || 120_000);

@@ -1,26 +1,16 @@
 # solana-vanity
 
-**Grind a Solana address that starts or ends with characters you choose, in your
-browser, across every core, with the honest maths.**
+solana-vanity is an open-source Solana vanity address generator: it grinds a wallet whose address starts or ends with characters you choose, using Rust and curve25519-dalek compiled to WebAssembly in your browser (or the CLI), and ships an exact Base58 difficulty model, signed proof-of-grind certificates, split-key delegation, an HTTP API and an MCP server.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-43%20passing-brightgreen.svg)](./tests)
-[![No custody](https://img.shields.io/badge/keys-never%20leave%20your%20machine-ffd54f.svg)](#security-model)
 
-**Try it without installing anything:** `npx wrangler deploy --temporary` puts this
-whole thing (site, API and discovery documents) on a Cloudflare Workers URL in
-about thirty seconds and needs no account, no token and no configuration. That
-preview is disposable and gets a fresh subdomain every time; `npx wrangler deploy`
-with a Workers-scoped token puts it somewhere permanent.
-
-A complete, production-grade vanity wallet stack: the WebAssembly grinder, the
-site, the HTTP API, a CLI, an MCP server for AI assistants, signed provenance
-certificates, and a delegation protocol that lets somebody else do the work
-without ever being able to compute your key.
+**Live site: https://solana-vanity.nirholas.workers.dev** (browser grinder, rarity appraiser, delegation, verifier and docs).
 
 ```bash
 npx solana-vanity grind --prefix AGNT --out wallet.json
 ```
+
+The browser grinder and `solana-vanity grind` generate the key on your own machine; no request carries it. See [Security model](#security-model) for the one endpoint that does not follow that rule (off by default).
 
 ---
 
@@ -96,7 +86,7 @@ git clone https://github.com/nirholas/solana-vanity
 cd solana-vanity
 npm install
 npm run dev            # site on http://localhost:5180, API on http://localhost:8787
-npm test               # 43 tests, no network needed
+npm test               # 73 tests, no network needed
 ```
 
 Production:
@@ -260,6 +250,40 @@ Report vulnerabilities through [GitHub security advisories](https://github.com/n
 | `SOLANA_VANITY_API` | Default remote API for `delegate` and `verify`. |
 
 ---
+
+## FAQ
+
+### Is a Solana vanity address generator safe to use?
+
+It depends on where the key is generated. Here the browser grinder runs entirely in your tab (WebAssembly in Web Workers, seeded from `crypto.getRandomValues`), `solana-vanity grind` runs on your machine, and neither sends key material anywhere (`SECURITY.md` points at the code to check, and the network tab shows no key traffic). The one exception, `POST /api/grind`, returns a secret key over the network, is off unless an operator sets `ALLOW_SERVER_GRIND=1`, and is off on the hosted site. Read the code, and save the keypair file before leaving the page.
+
+### How do I make a Solana address that starts with specific letters?
+
+Open the live site, type a prefix and/or suffix in Base58, and press Generate wallet. Or run `npx solana-vanity grind --prefix AGNT --suffix pump --out wallet.json`. Base58 excludes `0`, `O`, `I` and `l`. `--ignore-case` matches letters in any case and is much faster.
+
+### How long does a vanity address take?
+
+`solana-vanity quote --prefix AGNT --rate 120000` (or `POST /api/quote`) prints the exact expected attempts and an ETA for your rate. The model is exact rather than 58^n: the first character of a Solana address is not uniform, so a leading `K` to `z` costs about 17 times more than the 1/58 rule of thumb says, and a leading `2` to `H` costs about 3.4 times less. Tail characters are uniform.
+
+### Where does my private key go?
+
+Nowhere. In the browser it exists in the tab until you download the Solana CLI keypair JSON or copy the Base58 secret key; "Get proof-of-grind certificate" sends only the address and the claim. The CLI writes the key to the file you pass with `--out` (created with mode 0600) or to stdout if you ask.
+
+### Can I let someone else grind for me without giving them my key?
+
+Yes, with split-key delegation (`solana-vanity delegate`, or the delegate page). You publish `P1 = a1·B`, the grinder returns an offset `a2` that is useless alone, and you combine `(a1 + a2) mod L` locally. The catch: the result is a raw Ed25519 scalar, not a 32-byte seed, so seed-only wallet imports such as Phantom's "import private key" reject it. Use it with an SDK signer.
+
+### Can I get a seed phrase instead of a raw keypair?
+
+Yes: `solana-vanity grind --mnemonic --prefix ag` grinds a BIP-39 seed phrase (`--words` 12, 15, 18, 21 or 24).
+
+### What is a proof-of-grind certificate?
+
+A signed statement of the pattern, the difficulty under a named model, the rarity and a freshness nonce, signed with Ed25519 and co-signed with ML-DSA-65. `solana-vanity verify certificate.json` recomputes every claim and checks the signature against the issuer's published key ring. It proves the issuer signed those facts, not that nobody kept a copy of the key; only grinding yourself or split-key delegation does that. The public deployment's issuer key is ephemeral (`/api/health` reports `"ephemeral": true`), so its certificates stop verifying when the Worker's isolate restarts. Self-host with your own `ATTESTATION_SEED` for a durable identity.
+
+### Can an AI assistant use it?
+
+Yes. Add the MCP server (`npx -y solana-vanity mcp`, config in the MCP section above) for six tools: quote, appraise, grind, split-key grind, certificate verification and the leading-character table.
 
 ## Provenance
 

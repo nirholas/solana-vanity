@@ -7,10 +7,16 @@
 	<meta name="description" content="How solana-vanity computes Base58 difficulty exactly, how proof-of-grind certificates work, how split-key delegation keeps a grinder from ever holding your key, and how to run the whole thing yourself.">
 	<link rel="icon" href="/favicon.svg">
 	<link rel="stylesheet" href="/src/ui/site.css">
-	<link rel="canonical" href="https://solana-vanity.dev/docs.html">
+	<link rel="canonical" href="https://solana-vanity.nirholas.workers.dev/docs.html">
 	<meta property="og:type" content="website">
 	<meta property="og:title" content="Documentation for solana-vanity">
 	<meta property="og:description" content="The difficulty model, the certificate protocol, split-key delegation, the API, the CLI, the MCP server and how to self-host.">
+	<meta property="og:url" content="https://solana-vanity.nirholas.workers.dev/docs.html">
+	<meta property="og:image" content="https://solana-vanity.nirholas.workers.dev/og.png">
+	<meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:image" content="https://solana-vanity.nirholas.workers.dev/og.png">
 </head>
 <body>
 	<a href="#main-content" class="skip-link">Skip to main content</a>
@@ -158,7 +164,7 @@ result.checks;                  // per-check audit with human-readable detail</c
 					<tr><td><code>POST /api/grind</code></td><td>Custodial server-side grind. <strong>Disabled unless the operator sets <code>ALLOW_SERVER_GRIND=1</code>.</strong></td></tr>
 				</tbody>
 			</table>
-			<pre><code>curl -s https://solana-vanity.dev/api/quote \
+			<pre><code>curl -s https://solana-vanity.nirholas.workers.dev/api/quote \
   -H 'content-type: application/json' \
   -d '{"prefix":"AGNT","attemptsPerSecond":120000}'</code></pre>
 		</section>
@@ -167,7 +173,7 @@ result.checks;                  // per-check audit with human-readable detail</c
 			<h2>CLI</h2>
 			<pre><code>npx solana-vanity grind --prefix AGNT --suffix pump --out wallet.json
 npx solana-vanity grind --prefix AGNT --mnemonic       # a seed phrase, not a raw key
-npx solana-vanity delegate --prefix AGNT --api https://solana-vanity.dev
+npx solana-vanity delegate --prefix AGNT --api https://solana-vanity.nirholas.workers.dev
 npx solana-vanity quote --prefix AGNT --rate 120000
 npx solana-vanity appraise 5CyxU...  --suffix-len 4
 npx solana-vanity verify certificate.json</code></pre>

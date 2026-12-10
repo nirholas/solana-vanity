@@ -28,7 +28,7 @@ Base58 has no `0`, `O`, `I` or `l`. A pattern must give a prefix, a suffix, or b
     npx -y solana-vanity verify certificate.json --api <url>
     npx -y solana-vanity serve --port 8787
 
-Other flags on `grind`: `--suffix`, `--ignore-case`, `--cores <n>`, `--json`. `delegate` and `verify --api` use the API at `SOLANA_VANITY_API` (default `https://solana-vanity.dev`); everything else is offline.
+Other flags on `grind`: `--suffix`, `--ignore-case`, `--cores <n>`, `--json`. `delegate` and `verify --api` use the API at `SOLANA_VANITY_API` (default `https://solana-vanity.nirholas.workers.dev`); everything else is offline.
 
 ## Workflow
 

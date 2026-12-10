@@ -29,7 +29,7 @@ import {
 	generateRequesterShare, combineScalars, verifySplitKeyClaim, expandedSecretKey,
 } from '../src/split-key.js';
 
-const DEFAULT_API = process.env.SOLANA_VANITY_API || 'https://solana-vanity.dev';
+const DEFAULT_API = process.env.SOLANA_VANITY_API || 'https://solana-vanity.nirholas.workers.dev';
 
 const argv = process.argv.slice(2);
 const command = argv[0];

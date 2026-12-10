@@ -1,8 +1,8 @@
 # solana-vanity
 
-> Open-source Solana vanity address generator: WebAssembly Ed25519 grinding in the browser, an exact Base58 difficulty model, signed proof-of-grind certificates and trustless split-key delegation.
+> Open-source Solana vanity address generator: grind a wallet address with a custom prefix or suffix in your browser (WebAssembly Ed25519) or CLI, with exact Base58 difficulty, split-key delegation and an MCP server. Keys are generated locally.
 
-solana-vanity is an open-source repository by nirholas, part of the three.ws ecosystem.
+solana-vanity is an open-source repository by nirholas, part of the three.ws ecosystem. Live site: https://solana-vanity.nirholas.workers.dev
 
 ## Docs
 
@@ -23,6 +23,6 @@ solana-vanity is an open-source repository by nirholas, part of the three.ws eco
 - [Source](https://github.com/nirholas/solana-vanity)
 - [Issues](https://github.com/nirholas/solana-vanity/issues)
 - [Discussions](https://github.com/nirholas/solana-vanity/discussions)
-- [Homepage](https://solana-vanity.gold-cornucopia.workers.dev)
+- [Homepage](https://solana-vanity.nirholas.workers.dev)
 - [three.ws](https://three.ws): the platform this is part of
 - [All repositories by nirholas](https://github.com/nirholas/nirholas#readme)

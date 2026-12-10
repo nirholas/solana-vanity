@@ -1,30 +1,20 @@
 # solana-vanity
 
-> Open-source Solana vanity address generator: WebAssembly Ed25519 grinding in the browser, an exact Base58 difficulty model, signed proof-of-grind certificates and trustless split-key delegation.
+> Open-source Solana vanity address generator: grind a wallet address with a custom prefix or suffix in your browser (WebAssembly Ed25519) or CLI, with exact Base58 difficulty, split-key delegation and an MCP server. Keys are generated locally.
 
 # solana-vanity
 
-**Grind a Solana address that starts or ends with characters you choose, in your
-browser, across every core, with the honest maths.**
+solana-vanity is an open-source Solana vanity address generator: it grinds a wallet whose address starts or ends with characters you choose, using Rust and curve25519-dalek compiled to WebAssembly in your browser (or the CLI), and ships an exact Base58 difficulty model, signed proof-of-grind certificates, split-key delegation, an HTTP API and an MCP server.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-43%20passing-brightgreen.svg)](./tests)
-[![No custody](https://img.shields.io/badge/keys-never%20leave%20your%20machine-ffd54f.svg)](#security-model)
 
-**Try it without installing anything:** `npx wrangler deploy --temporary` puts this
-whole thing (site, API and discovery documents) on a Cloudflare Workers URL in
-about thirty seconds and needs no account, no token and no configuration. That
-preview is disposable and gets a fresh subdomain every time; `npx wrangler deploy`
-with a Workers-scoped token puts it somewhere permanent.
-
-A complete, production-grade vanity wallet stack: the WebAssembly grinder, the
-site, the HTTP API, a CLI, an MCP server for AI assistants, signed provenance
-certificates, and a delegation protocol that lets somebody else do the work
-without ever being able to compute your key.
+**Live site: https://solana-vanity.nirholas.workers.dev** (browser grinder, rarity appraiser, delegation, verifier and docs).
 
 ```bash
 npx solana-vanity grind --prefix AGNT --out wallet.json
 ```
+
+The browser grinder and `solana-vanity grind` generate the key on your own machine; no request carries it. See [Security model](#security-model) for the one endpoint that does not follow that rule (off by default).
 
 ---
 
@@ -56,6 +46,7 @@ suite pins it against direct sampling of real Ed25519 keypairs.
 ### 2. Provenance you can check, not a promise
 
 Any ground address can carry a **proof-of-grind certificate**: an Ed25519-signed
+(and ML-DSA-65 co-signed, so it also holds against a quantum attacker)
 statement of the pattern, the difficulty under a named model, the rarity, and a
 freshness nonce that makes reselling the same address as "freshly ground"
 detectable. Verification recomputes every claim and checks the signature against
@@ -63,6 +54,7 @@ the issuer's published key ring, not the key the certificate names for itself.
 
 ```bash
 npx solana-vanity verify certificate.json
+npx solana-vanity verify certificate.json --require-pq   # reject one without the ML-DSA-65 co-signature
 ```
 
 ### 3. Delegation that is mathematically non-custodial
@@ -98,7 +90,7 @@ git clone https://github.com/nirholas/solana-vanity
 cd solana-vanity
 npm install
 npm run dev            # site on http://localhost:5180, API on http://localhost:8787
-npm test               # 43 tests, no network needed
+npm test               # 73 tests, no network needed
 ```
 
 Production:
@@ -263,6 +255,40 @@ Report vulnerabilities through [GitHub security advisories](https://github.com/n
 
 ---
 
+## FAQ
+
+### Is a Solana vanity address generator safe to use?
+
+It depends on where the key is generated. Here the browser grinder runs entirely in your tab (WebAssembly in Web Workers, seeded from `crypto.getRandomValues`), `solana-vanity grind` runs on your machine, and neither sends key material anywhere (`SECURITY.md` points at the code to check, and the network tab shows no key traffic). The one exception, `POST /api/grind`, returns a secret key over the network, is off unless an operator sets `ALLOW_SERVER_GRIND=1`, and is off on the hosted site. Read the code, and save the keypair file before leaving the page.
+
+### How do I make a Solana address that starts with specific letters?
+
+Open the live site, type a prefix and/or suffix in Base58, and press Generate wallet. Or run `npx solana-vanity grind --prefix AGNT --suffix pump --out wallet.json`. Base58 excludes `0`, `O`, `I` and `l`. `--ignore-case` matches letters in any case and is much faster.
+
+### How long does a vanity address take?
+
+`solana-vanity quote --prefix AGNT --rate 120000` (or `POST /api/quote`) prints the exact expected attempts and an ETA for your rate. The model is exact rather than 58^n: the first character of a Solana address is not uniform, so a leading `K` to `z` costs about 17 times more than the 1/58 rule of thumb says, and a leading `2` to `H` costs about 3.4 times less. Tail characters are uniform.
+
+### Where does my private key go?
+
+Nowhere. In the browser it exists in the tab until you download the Solana CLI keypair JSON or copy the Base58 secret key; "Get proof-of-grind certificate" sends only the address and the claim. The CLI writes the key to the file you pass with `--out` (created with mode 0600) or to stdout if you ask.
+
+### Can I let someone else grind for me without giving them my key?
+
+Yes, with split-key delegation (`solana-vanity delegate`, or the delegate page). You publish `P1 = a1·B`, the grinder returns an offset `a2` that is useless alone, and you combine `(a1 + a2) mod L` locally. The catch: the result is a raw Ed25519 scalar, not a 32-byte seed, so seed-only wallet imports such as Phantom's "import private key" reject it. Use it with an SDK signer.
+
+### Can I get a seed phrase instead of a raw keypair?
+
+Yes: `solana-vanity grind --mnemonic --prefix ag` grinds a BIP-39 seed phrase (`--words` 12, 15, 18, 21 or 24).
+
+### What is a proof-of-grind certificate?
+
+A signed statement of the pattern, the difficulty under a named model, the rarity and a freshness nonce, signed with Ed25519 and co-signed with ML-DSA-65. `solana-vanity verify certificate.json` recomputes every claim and checks the signature against the issuer's published key ring. It proves the issuer signed those facts, not that nobody kept a copy of the key; only grinding yourself or split-key delegation does that. The public deployment's issuer key is ephemeral (`/api/health` reports `"ephemeral": true`), so its certificates stop verifying when the Worker's isolate restarts. Self-host with your own `ATTESTATION_SEED` for a durable identity.
+
+### Can an AI assistant use it?
+
+Yes. Add the MCP server (`npx -y solana-vanity mcp`, config in the MCP section above) for six tools: quote, appraise, grind, split-key grind, certificate verification and the leading-character table.
+
 ## Provenance
 
 The grinder, the difficulty model, the certificate format and the Ed25519
@@ -278,3 +304,36 @@ accepts certificates issued by that deployment, and vice versa.
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=nirholas/solana-vanity&type=Date)](https://www.star-history.com/#nirholas/solana-vanity&Date)
+
+<!-- three.ws:growth -->
+## Support the project
+
+If solana-vanity saves you time, **[star it on GitHub](https://github.com/nirholas/solana-vanity)**. Stars are how other developers and AI agents find the repositories worth trusting, and they cost you one click.
+
+Know someone who would use it? [Post on X](https://twitter.com/intent/tweet?text=solana-vanity%3A%20Open-source%20Solana%20vanity%20address%20generator%3A%20WebAssembly%20Ed25519%20grinding%20in%20the%20browser%2C%20an%20exact&url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-vanity) · [Share on Bluesky](https://bsky.app/intent/compose?text=solana-vanity%3A%20Open-source%20Solana%20vanity%20address%20generator%3A%20WebAssembly%20Ed25519%20grinding%20in%20the%20browser%2C%20an%20exact%20https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-vanity) · [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-vanity) · [Submit to Hacker News](https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-vanity&t=solana-vanity%3A%20Open-source%20Solana%20vanity%20address%20generator%3A%20WebAssembly%20Ed25519%20grinding%20in%20the%20browser%2C%20an%20exact) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-vanity&title=solana-vanity%3A%20Open-source%20Solana%20vanity%20address%20generator%3A%20WebAssembly%20Ed25519%20grinding%20in%20the%20browser%2C%20an%20exact)
+
+## Built for AI agents too
+
+Coding agents and LLM tooling can read this repo directly: [AGENTS.md](./AGENTS.md), [llms.txt](./llms.txt), [llms-full.txt](./llms-full.txt). Point an agent at `https://github.com/nirholas/solana-vanity` and it has the context it needs.
+
+## More from the same author
+
+- [All repositories by nirholas](https://github.com/nirholas/nirholas#readme): the full catalog, grouped by topic
+- [three.ws](https://three.ws): the platform for 3D AI agents with Solana wallets, a skill marketplace and x402 payments
+- Questions or ideas: [open an issue](https://github.com/nirholas/solana-vanity/issues) or [start a discussion](https://github.com/nirholas/solana-vanity/discussions)
+
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=nirholas/solana-vanity)](https://github.com/nirholas/solana-vanity/graphs/contributors)
+
+<!-- /three.ws:growth -->
+
+<!-- nirholas:watermark -->
+
+---
+
+<p align="center">
+  Built by <a href="https://github.com/nirholas"><b>nirholas</b></a> · <a href="https://x.com/nichxbt">@nichxbt</a> · <a href="https://github.com/nirholas">github.com/nirholas</a>
+</p>
+
+<!-- /nirholas:watermark -->
