@@ -13,7 +13,6 @@
  * Everything except `delegate` and `verify --api` works with no network at all.
  */
 
-import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import process from 'node:process';
@@ -25,6 +24,7 @@ import { grindVanityMnemonic, MAX_MNEMONIC_PATTERN_LENGTH, expectedMnemonicAttem
 import { expectedAttempts, formatTimeEstimate, validatePattern } from '../src/validation.js';
 import { computeRarity, appraiseAddress } from '../src/rarity.js';
 import { verifyProofOfGrind } from '../src/proof-of-grind.js';
+import { writeSecretFile } from '../src/secret-file.js';
 import {
 	generateRequesterShare, combineScalars, verifySplitKeyClaim, expandedSecretKey,
 } from '../src/split-key.js';
@@ -129,7 +129,7 @@ async function cmdGrind() {
 
 	if (!flags.json) process.stderr.write('\r' + ' '.repeat(72) + '\r');
 
-	if (flags.out) writeFileSync(flags.out, JSON.stringify(Array.from(result.secretKey)));
+	if (flags.out) writeSecretFile(flags.out, JSON.stringify(Array.from(result.secretKey)));
 
 	if (flags.json) {
 		console.log(JSON.stringify({
@@ -200,7 +200,7 @@ function cmdGrindMnemonic() {
 	console.log(c.dim('  seed phrase (write it down, it is the whole wallet):'));
 	console.log(`  ${c.bold(result.mnemonic)}`);
 	if (flags.out) {
-		writeFileSync(flags.out, JSON.stringify(Array.from(result.secretKey)));
+		writeSecretFile(flags.out, JSON.stringify(Array.from(result.secretKey)));
 		console.log('');
 		console.log(`${c.gold('→')} keypair also written to ${flags.out} ${c.dim('(Solana CLI format)')}`);
 	}
@@ -254,7 +254,7 @@ async function cmdDelegate() {
 		console.log('');
 		console.log(c.dim('  This is a raw Ed25519 scalar, not a seed: seed-only wallet imports will reject it.'));
 		if (flags.out) {
-			writeFileSync(flags.out, JSON.stringify({ scheme: 'ed25519-split-key/v1', address: combined.address, expandedSecretKeyHex: expanded }, null, 2));
+			writeSecretFile(flags.out, JSON.stringify({ scheme: 'ed25519-split-key/v1', address: combined.address, expandedSecretKeyHex: expanded }, null, 2));
 			console.log(`${c.gold('→')} written to ${flags.out}`);
 		}
 		return;
