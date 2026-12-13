@@ -17,7 +17,7 @@ curve25519-dalek = { version = "4", default-features = false, features = ["alloc
 bs58 = { version = "0.5", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 
 [profile.release]
 opt-level = 3
