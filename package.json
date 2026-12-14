@@ -71,7 +71,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@noble/curves": "^2.2.0",
-    "@noble/hashes": "^1.8.0",
+    "@noble/hashes": "^2.5.0",
     "@noble/post-quantum": "^0.8.0",
     "bs58": "^6.0.0",
     "hono": "^5.0.0",
